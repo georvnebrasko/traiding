@@ -1,0 +1,301 @@
+//@version=6
+indicator("Daily Ceiling & Floor • границы дня", "D CF", overlay = true)
+
+const string MODEL = "Авто · модель опционов"
+const string AUTO = "Авто · история цены"
+const string BOOK = "Опционы · модель продавца"
+const string CURVE = "Профиль P/L по ценам"
+const string LEVELS = "Готовые уровни"
+const string G1 = "1. Границы дня"
+const string G2 = "2. Для ручного ввода · можно пропустить"
+const string G3 = "3. Дополнительная проверка · можно пропустить"
+const string G4 = "4. График и сигналы"
+
+mode = input.string(MODEL, "Источник", options = [MODEL, AUTO, BOOK, CURVE, LEVELS], group = G1)
+useIndex = input.bool(true, "Использовать VIX / VXN при наличии", group = G1, active = mode == MODEL, tooltip = "Это биржевые показатели того, насколько сильных колебаний ждёт рынок. Если подходящего показателя нет, используем недавние изменения цены.")
+hvDays = input.int(20, "Дней для исторической волатильности", minval = 5, maxval = 250, group = G1, active = mode == MODEL, tooltip = "Сколько прошлых дней брать, чтобы измерить обычный размах изменений цены.")
+wings = input.int(3, "Пар вне денег помимо центральной", minval = 0, maxval = 8, group = G1, active = mode == MODEL, tooltip = "По одному проданному Call и Put на каждой ступени. Шаг 0,5 дневного стандартного отклонения логарифма цены. 0 — только центральная пара.")
+days = input.int(60, "Завершённых дней", minval = 5, maxval = 500, group = G1, active = mode == AUTO)
+pct = input.int(80, "Перцентиль движения от открытия", minval = 1, maxval = 100, group = G1, active = mode == AUTO, tooltip = "Вверх и вниз считаются отдельно. Это характеристика прошлых движений, а не вероятность разворота.")
+zonePct = input.float(3.0, "Полуширина зоны, % от расстояния между линиями", minval = 0, maxval = 20, step = 0.5, group = G1, tooltip = "Если между линиями 100 пунктов, при значении 3 полоса займёт по 3 пункта выше и ниже каждой линии.")
+sessionDate = input.int(0, "Торговый день ГГГГММДД", minval = 0, maxval = 99991231, group = G2, tooltip = "Для опционов, профиля, готовых уровней и IV. Скопируйте дату из панели на графике. В другие дни эти данные не используются.")
+givenTop = input.float(0, "Daily Ceiling", group = G2, active = mode == LEVELS)
+givenBot = input.float(0, "Daily Floor", group = G2, active = mode == LEVELS)
+raw = input.text_area("", "Таблица без заголовка", group = G2, active = mode == BOOK or mode == CURVE, tooltip = "По возрастанию цены, разделитель ; или табуляция. Опционы одной экспирации: страйк;кол-во Call;премия Call;кол-во Put;премия Put. Профиль: цена;прибыль продавца со знаком. По одной строке на цену.")
+ivMode = input.string("Выкл", "Фильтр отскоков", options = ["Выкл", "Индекс VIX / VXN", "Вручную"], group = G3, tooltip = "Индекс задаёт границы ±1 дневное σ от открытия. Тогда основная модель берёт HV, чтобы два расчёта не дублировали друг друга. Для ручных линий укажите дату в разделе 2. Сигнал разрешён, когда IV Wall внутри зоны.")
+bool ivFilter = ivMode != "Выкл"
+bool autoIV = ivMode == "Индекс VIX / VXN"
+manualIVTop = input.float(0, "IV Wall сверху", group = G3, active = ivMode == "Вручную")
+manualIVBot = input.float(0, "IV Wall снизу", group = G3, active = ivMode == "Вручную")
+waitBars = input.int(2, "Свечей на возврат после касания", minval = 0, maxval = 20, group = G4, tooltip = "0 — только на свече касания. Закрытие за внешним краем отменяет ожидание.")
+showPanel = input.bool(true, "Панель уровней", group = G4)
+showPL = input.bool(false, "Таблица прибыли и убытка модели", group = G4, active = mode == MODEL, tooltip = "Показывает, сколько условный продавец опционов получил бы или потерял при пяти разных ценах в конце дня.")
+showTouches = input.bool(false, "Точки первого касания", group = G4)
+
+// Приближение функции распределения стандартной нормальной величины.
+normalCDF(float z) =>
+    float a = math.abs(z)
+    float k = 1.0 / (1.0 + 0.2316419 * a)
+    float tail = 0.39894228040143 * math.exp(-0.5 * a * a) * k * (0.319381530 + k * (-0.356563782 + k * (1.781477937 + k * (-1.821255978 + k * 1.330274429))))
+    z >= 0 ? 1.0 - tail : tail
+
+// Синтетическая корзина на день. Без ставок и дивидендов. Это гипотеза
+// о позициях, а не наблюдаемые сделки или открытый интерес дилеров.
+modelBounds(float s, float vol, int count) =>
+    float credit = 0.0
+    for j = 0 to count
+        float distance = 0.5 * j
+        float callK = s * math.exp(distance * vol)
+        float putK = s * math.exp(-distance * vol)
+        float d1c = -distance + vol * 0.5
+        float d1p = distance + vol * 0.5
+        float c = s * normalCDF(d1c) - callK * normalCDF(d1c - vol)
+        float p = putK * normalCDF(vol - d1p) - s * normalCDF(-d1p)
+        credit += math.max(c, 0) + math.max(p, 0)
+    // В точке безубыточности выплата по исполненным опционам равна премии.
+    float ceiling = s + credit
+    float lower = s - credit
+    float sumC = s
+    float sumP = s
+    if count > 0
+        for j = 1 to count
+            sumC += s * math.exp(0.5 * j * vol)
+            sumP += s * math.exp(-0.5 * j * vol)
+            ceiling := math.min(ceiling, (sumC + credit) / (j + 1))
+            lower := math.max(lower, (sumP - credit) / (j + 1))
+    [ceiling, lower, credit]
+
+modelPL(float price, float s, float vol, int count, float credit) =>
+    float result = credit
+    for j = 0 to count
+        result -= math.max(0, price - s * math.exp(0.5 * j * vol)) + math.max(0, s * math.exp(-0.5 * j * vol) - price)
+    result
+
+// В модели все указанные контракты проданы. Общий множитель сокращается.
+// P/L при S=0 равен сумме премий минус сумма K*Put. В каждом страйке
+// наклон уменьшается на число Call + Put. Между страйками график линейный.
+readBounds(string data, bool book) =>
+    array<float> xs = array.new_float()
+    array<float> ys = array.new_float()
+    float cash = 0.0
+    float slope = 0.0
+    float lastX = na
+    int lineNo = 0
+    for row in str.split(str.replace_all(data, "\r", ""), "\n")
+        lineNo += 1
+        if str.length(str.trim(row)) > 0
+            string clean = str.replace_all(str.replace_all(row, "\t", ";"), ",", ".")
+            array<string> parts = str.split(clean, ";")
+            int n = book ? 5 : 2
+            if array.size(parts) != n
+                runtime.error("Строка " + str.tostring(lineNo) + " — ожидается полей: " + str.tostring(n))
+            array<float> vals = array.new_float()
+            for field in parts
+                float v = str.tonumber(str.trim(field))
+                if na(v) or (book and v < 0)
+                    runtime.error("Проверьте числа в строке " + str.tostring(lineNo))
+                array.push(vals, v)
+            float x = array.get(vals, 0)
+            if x <= 0 or (not na(lastX) and x <= lastX)
+                runtime.error("Цены должны быть положительными и строго возрастать. Строка " + str.tostring(lineNo))
+            lastX := x
+            array.push(xs, x)
+            if book
+                float calls = array.get(vals, 1)
+                float puts = array.get(vals, 3)
+                cash += calls * array.get(vals, 2) + puts * (array.get(vals, 4) - x)
+                slope += puts
+                array.push(ys, calls + puts)
+            else
+                array.push(ys, array.get(vals, 1))
+    if array.size(xs) == 0
+        runtime.error("Вставьте таблицу в раздел 2 или выберите автоматический расчёт.")
+    float prevX = book ? 0.0 : na
+    float prevY = book ? cash : na
+    float floorValue = na
+    float ceilValue = na
+    for [i, x] in xs
+        float val = array.get(ys, i)
+        float y = book ? prevY + slope * (x - prevX) : val
+        if not na(prevY)
+            if prevY <= 0 and y > 0
+                if not na(floorValue)
+                    runtime.error("Обнаружено несколько прибыльных диапазонов. Введите границы вручную.")
+                floorValue := prevX - prevY * (x - prevX) / (y - prevY)
+            if prevY > 0 and y <= 0
+                if na(floorValue)
+                    runtime.error("Не хватает данных слева от прибыльной области.")
+                ceilValue := prevX - prevY * (x - prevX) / (y - prevY)
+        if book
+            slope -= val
+        prevX := x
+        prevY := y
+    if book and prevY > 0 and slope < 0
+        ceilValue := prevX - prevY / slope
+    if na(floorValue) or na(ceilValue) or floorValue <= 0 or floorValue >= ceilValue
+        runtime.error("Не найдены две границы. Нужен положительный P/L между двумя убыточными областями.")
+    [ceilValue, floorValue]
+
+bool validChart = timeframe.isintraday and chart.is_standard
+var float fixedTop = givenTop
+var float fixedBot = givenBot
+if barstate.isfirst
+    if mode == BOOK or mode == CURVE
+        [t, b] = readBounds(raw, mode == BOOK)
+        fixedTop := t
+        fixedBot := b
+    if mode == LEVELS and (givenBot <= 0 or givenTop <= givenBot)
+        runtime.error("Укажите положительный Floor и Ceiling выше него.")
+
+// Для каждого дня доступны только статистики предыдущего завершённого дня.
+dailyStats() =>
+    float up = ta.percentile_nearest_rank((high - open) / open, days, pct)
+    float down = ta.percentile_nearest_rank((open - low) / open, days, pct)
+    float hv = ta.stdev(math.log(close / close[1]), hvDays, false)
+    [up[1], down[1], hv[1]]
+
+[upMove, downMove, historicalVol] = request.security(syminfo.tickerid, "1D", dailyStats(), lookahead = barmerge.lookahead_on)
+string root = syminfo.root
+bool sp = root == "ES" or root == "MES" or root == "SPX" or root == "SPY" or root == "SPX500USD" or root == "US500"
+bool nq = root == "NQ" or root == "MNQ" or root == "NDX" or root == "QQQ" or root == "NAS100USD" or root == "US100"
+string volSymbol = nq ? "CBOE:VXN" : "CBOE:VIX"
+float indexClose = na
+if (autoIV or (mode == MODEL and useIndex)) and (sp or nq)
+    indexClose := request.security(volSymbol, "1D", close[1], lookahead = barmerge.lookahead_on, ignore_invalid_symbol = true)
+bool newDay = timeframe.change("1D")
+var float startPrice = na
+var float sigma = na
+var float ivSigma = na
+var float modelTop = na
+var float modelBot = na
+var float premium = na
+var string volName = ""
+var float histTop = na
+var float histBot = na
+if newDay or barstate.isfirst
+    startPrice := open
+    ivSigma := not na(indexClose) and indexClose > 0 ? indexClose / (100 * math.sqrt(252)) : na
+    bool fromIndex = not autoIV and not na(ivSigma)
+    sigma := fromIndex ? ivSigma : historicalVol
+    volName := fromIndex ? (nq ? "VXN" : "VIX") : "HV " + str.tostring(hvDays)
+    histTop := startPrice * (1 + upMove)
+    histBot := startPrice * (1 - downMove)
+    if mode == MODEL
+        [hi, lo, credit] = modelBounds(startPrice, sigma, wings)
+        modelTop := hi
+        modelBot := lo
+        premium := credit
+string dateKey = str.format_time(time_tradingday, "yyyyMMdd", "UTC")
+bool dated = str.tonumber(dateKey) == sessionDate
+bool autoMode = mode == AUTO or mode == MODEL
+float top = math.round_to_mintick(mode == MODEL ? modelTop : mode == AUTO ? histTop : dated ? fixedTop : na)
+float bot = math.round_to_mintick(mode == MODEL ? modelBot : mode == AUTO ? histBot : dated ? fixedBot : na)
+bool ready = validChart and not na(top) and not na(bot) and top > bot and bot > 0
+if not ready
+    top := na
+    bot := na
+float pad = math.round_to_mintick((top - bot) * zonePct / 100)
+float ivTop = autoIV ? startPrice * (1 + ivSigma) : dated ? manualIVTop : na
+float ivBot = autoIV ? startPrice * (1 - ivSigma) : dated ? manualIVBot : na
+bool topMatch = ivTop > 0 and math.abs(ivTop - top) <= pad + syminfo.mintick * 0.001
+bool botMatch = ivBot > 0 and math.abs(ivBot - bot) <= pad + syminfo.mintick * 0.001
+
+// Состояния: 0 — ждём подхода изнутри, 1 — ждём возврата, 2 — ждём отхода.
+var int topState = 0
+var int botState = 0
+var int topBar = na
+var int botBar = na
+if newDay
+    topState := 0
+    botState := 0
+float approach = newDay or barstate.isfirst ? open : close[1]
+bool hitTop = ready and high >= top - pad and low <= top + pad
+bool hitBot = ready and low <= bot + pad and high >= bot - pad
+bool touchTop = false
+bool touchBot = false
+bool rejectTop = false
+bool rejectBot = false
+if barstate.isconfirmed and ready
+    if hitTop and hitBot
+        // По OHLC неизвестно, какую из двух зон цена посетила раньше.
+        topState := 2
+        botState := 2
+    else
+        if topState == 2 and high < top - pad
+            topState := 0
+        if botState == 2 and low > bot + pad
+            botState := 0
+        if topState == 0 and hitTop and approach < top - pad and open <= top + pad
+            touchTop := true
+            topState := 1
+            topBar := bar_index
+        if botState == 0 and hitBot and approach > bot + pad and open >= bot - pad
+            touchBot := true
+            botState := 1
+            botBar := bar_index
+        if topState == 1
+            if close > top + pad or hitBot
+                topState := 2
+            else if close < top - pad
+                rejectTop := not ivFilter or topMatch
+                topState := 2
+            else if bar_index - topBar >= waitBars
+                topState := 2
+        if botState == 1
+            if close < bot - pad or hitTop
+                botState := 2
+            else if close > bot + pad
+                rejectBot := not ivFilter or botMatch
+                botState := 2
+            else if bar_index - botBar >= waitBars
+                botState := 2
+
+color redZone = #ED5164
+color greenZone = #0BA68C
+color ice = #49AEFF
+// Разрыв цвета на стыке дней убирает диагональные соединения уровней.
+plot(top, "Daily Ceiling", color = newDay ? na : redZone, linewidth = 2, style = plot.style_linebr)
+plot(bot, "Daily Floor", color = newDay ? na : greenZone, linewidth = 2, style = plot.style_linebr)
+u1 = plot(top + pad, "Ceiling +", color = na, display = display.none)
+u2 = plot(top - pad, "Ceiling −", color = na, display = display.none)
+l1 = plot(bot + pad, "Floor +", color = na, display = display.none)
+l2 = plot(bot - pad, "Floor −", color = na, display = display.none)
+fill(u1, u2, color = newDay ? na : color.new(redZone, 83), title = "Верхняя зона", fillgaps = false)
+fill(l1, l2, color = newDay ? na : color.new(greenZone, 83), title = "Нижняя зона", fillgaps = false)
+plot(ready and ivFilter and ivTop > 0 ? ivTop : na, "Upper IV Wall", ice, 2, plot.style_circles)
+plot(ready and ivFilter and ivBot > 0 ? ivBot : na, "Lower IV Wall", ice, 2, plot.style_circles)
+plotshape(showTouches and touchTop, "Касание Ceiling", shape.circle, location.abovebar, redZone, size = size.tiny)
+plotshape(showTouches and touchBot, "Касание Floor", shape.circle, location.belowbar, greenZone, size = size.tiny)
+plotshape(rejectTop, "Отбой от Ceiling", shape.triangledown, location.abovebar, redZone, text = "C", textcolor = redZone, size = size.small)
+plotshape(rejectBot, "Отбой от Floor", shape.triangleup, location.belowbar, greenZone, text = "F", textcolor = greenZone, size = size.small)
+alertcondition(rejectTop, "Отбой от Ceiling", "{{ticker}} {{interval}} | Возврат под Ceiling | {{close}}")
+alertcondition(rejectBot, "Отбой от Floor", "{{ticker}} {{interval}} | Возврат над Floor | {{close}}")
+alertcondition(rejectTop or rejectBot, "Любой отбой", "{{ticker}} {{interval}} | Отбой от границы дня | {{close}}")
+
+var table info = table.new(position.top_right, 2, 11, bgcolor = #152133, frame_color = #42536A, frame_width = 1)
+if barstate.islast and (showPanel or not validChart)
+    string status = not validChart ? "Выберите свечи 5 мин" : not ready ? (autoMode ? "Проверьте историю" : "Проверьте дату") : not ivFilter ? "Проверка выкл." : topMatch and botMatch ? "Совпали обе" : topMatch ? "Совпал верх" : botMatch ? "Совпал низ" : "Нет совпадения"
+    if ready and autoIV and na(ivSigma)
+        status := "Нет индекса IV · пауза"
+    if ready and ivMode == "Вручную" and not dated
+        status := "Проверьте дату IV"
+    table.cell(info, 0, 0, dateKey, text_color = color.silver, text_size = size.small)
+    table.cell(info, 1, 0, mode, text_color = color.white, text_size = size.small)
+    table.cell(info, 0, 1, "Верх · Ceiling", text_color = redZone)
+    table.cell(info, 1, 1, ready ? str.tostring(top, format.mintick) : "—", text_color = color.white)
+    table.cell(info, 0, 2, "Низ · Floor", text_color = greenZone)
+    table.cell(info, 1, 2, ready ? str.tostring(bot, format.mintick) : "—", text_color = color.white)
+    table.cell(info, 0, 3, ready ? "± " + str.tostring(pad, format.mintick) : "—", text_color = color.silver, text_size = size.small)
+    table.cell(info, 1, 3, status, text_color = ready ? ice : color.orange, text_size = size.small)
+    if mode == MODEL and ready
+        table.cell(info, 0, 4, volName + " · за день", text_color = color.silver, text_size = size.small)
+        table.cell(info, 1, 4, str.tostring(sigma * 100, "#.###") + "%", text_color = color.white, text_size = size.small)
+        if showPL
+            table.cell(info, 0, 5, "Цена в конце дня", bgcolor = #253853, text_color = color.white, text_size = size.small)
+            table.cell(info, 1, 5, "Прибыль в пунктах", bgcolor = #253853, text_color = color.white, text_size = size.small)
+            array<float> scenarios = array.from(modelTop * 2 - startPrice, modelTop, startPrice, modelBot, math.max(0, modelBot * 2 - startPrice))
+            for [i, price] in scenarios
+                float profit = modelPL(price, startPrice, sigma, wings, premium)
+                color ink = i == 1 or i == 3 ? color.silver : profit > 0 ? greenZone : redZone
+                table.cell(info, 0, i + 6, str.tostring(price, format.mintick), text_color = ink, text_size = size.small)
+                table.cell(info, 1, i + 6, i == 1 or i == 3 ? "0" : str.tostring(profit, format.mintick), text_color = ink, text_size = size.small)

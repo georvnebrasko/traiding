@@ -1,0 +1,368 @@
+<!doctype html>
+<html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Границы дня · TradingView</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f5f8;color:#182a3d;font:16px/1.55 "Segoe UI",sans-serif}main{max-width:880px;margin:36px auto;padding:0 16px}
+header,section,details{border-radius:18px;padding:24px 30px;background:white;margin:14px 0;border:1px solid #e0e6eb}header{background:#102438;color:#f6fafc}h1{font-size:clamp(28px,5vw,42px);letter-spacing:-.03em;margin:8px 0}header p{color:#d4dfe8;margin:4px 0 20px}small{color:#63e1c4;font-weight:700;letter-spacing:1px}
+h2{font-size:21px;margin:0 0 10px}p,ol{margin:9px 0}li{margin:7px 0}ol{padding-left:22px}
+button{color:#082831;background:#62e1c2;border:0;border-radius:10px;padding:13px 20px;cursor:pointer;font:inherit;font-weight:700}button:hover{background:#9df2dd}#status{margin-left:10px}a{color:#11716e}header a{color:white;display:inline-block;margin:12px}
+summary{font-size:18px;font-weight:650;cursor:pointer}dt{font-weight:bold;margin-top:14px}dd{margin:0}textarea{padding:16px;width:100%;height:330px;font:14px/1.5 Consolas,monospace;background:#0f2234;color:#ecf4fa;border-radius:9px;border:0;margin-top:12px}
+.top{color:#b52242}.low{color:#007361}aside{background:#f1f6fa;padding:14px 18px;border-radius:10px;margin-top:14px}code{overflow-wrap:anywhere}footer{margin:18px 8px;font-size:14px;color:#425870}
+@media(max-width:550px){section,header,details{padding:18px}main{margin:14px auto}}
+</style>
+<main><header><small>TRADINGVIEW &nbsp; / &nbsp; PINE SCRIPT 6</small><h1>Границы дня</h1>
+<p>Программа рисует две полосы на графике и отмечает, когда цена от них отходит. Для начала оставьте все настройки как есть.</p>
+<button id="copy">Скопировать код</button><a href="https://www.tradingview.com/chart/" target="_blank" rel="noopener">Открыть TradingView ↗</a><div id="status" role="status"></div></header>
+<section><h2>Как добавить на график</h2><ol>
+<li>Нажмите «Скопировать код». В TradingView откройте график нужного инструмента и выберите обычные свечи по 5 минут. Одна свеча показывает движение цены за эти пять минут.</li>
+<li>Откройте <b>Pine Editor</b> — редактор кода. Создайте новый индикатор. Выделите текст заготовки клавишами Ctrl+A, вставьте код клавишами Ctrl+V.</li>
+<li>Нажмите «Сохранить», затем «Добавить на график». Таблицы и даты вводить не нужно.</li></ol>
+<p><b class="top">▼ C · Ceiling — верхняя граница.</b> Цена подошла снизу, коснулась красной зоны и закончила свечу ниже неё.</p>
+<p><b class="low">▲ F · Floor — нижняя граница.</b> Цена подошла сверху, коснулась зелёной зоны и закончила свечу выше неё.</p>
+<p>Возврат может случиться на той же свече или на двух следующих. Закрытие за дальним краем зоны отменяет ожидание. Если свеча задела сразу обе полосы, стрелки не будет. Для новой отметки у той же границы нужна целая свеча в стороне от полосы.</p>
+<aside>Стрелка отмечает уже состоявшийся возврат. Цена может снова развернуться и выйти за границу. Программа не открывает сделки.</aside></section>
+<section><h2>Что такое страйк и экспирация</h2>
+<p>Акция стоит 100 ₽. Вы платите 3 ₽ за право купить одну акцию по 105 ₽ до пятницы. Для простоты считаем всё на одну акцию, без комиссий.</p>
+<dl><dt>Опцион</dt><dd>Договор, дающий покупателю право на сделку по заранее оговорённой цене. Покупатель может отказаться. Если он использует право, продавец обязан выполнить условия договора.</dd>
+<dt>Страйк — 105 ₽</dt><dd>Цена сделки по договору. Рыночная цена акции меняется, а эти 105 ₽ остаются прежними.</dd>
+<dt>Экспирация — в пятницу</dt><dd>Срок действия права заканчивается. Точный день и время указаны в условиях договора.</dd>
+<dt>Премия — 3 ₽</dt><dd>Плата за право. Если им не воспользоваться, плата всё равно останется у продавца.</dd>
+<dt>Call («колл») и Put («пут»)</dt><dd>Первый даёт право купить по страйку, второй — продать. В примере вы купили Call.</dd>
+<dt>Точка безубыточности — 108 ₽</dt><dd>Если к концу срока акция стоит 108 ₽, покупка по 105 ₽ экономит 3 ₽. Вы отдали те же 3 ₽ за право, значит итог равен нулю. При цене 110 ₽ вы получили бы 2 ₽ чистой прибыли, а продавец этого опциона потерял бы 2 ₽, если у него нет других сделок.</dd></dl>
+<aside><b>Откуда берутся две границы?</b> Представьте продавца, который продал Call и Put со страйком 100 ₽ за 2 ₽ каждый. Он получил 4 ₽. При цене 104 ₽ он отдаст эквивалент 4 ₽ по Call, при 96 ₽ — по Put. В обоих случаях итог нулевой. Это верх и низ для такой пары. Между ними продавец в плюсе, за их пределами — в минусе.</aside></section>
+<details open><summary>Чем расчёт отличается от видео</summary>
+<dl><dt>Маркетмейкер и Exposure</dt><dd>Маркетмейкер выставляет цены, по которым готов покупать и продавать. Exposure описывает, как изменения рынка влияют на его позиции. В ролике автор показывает свою таблицу, но не даёт формулу и состав сделок. Реальные участники могут уменьшать риск другими сделками.</dd>
+<dt>Что делает программа</dt><dd>Она берёт цену открытия торгового дня и создаёт воображаемый набор опционов до конца дня. По умолчанию это четыре Call и четыре Put. Считает их стоимость и ищет две цены, при которых у условного продавца прибыль равна нулю. Границы округляются до доступного шага цены. Ширину полосы задаёт настройка, по умолчанию по 3% расстояния между границами в каждую сторону.</dd>
+<dt>Как увидеть таблицу</dt><dd>В настройках откройте раздел 4 и включите «Таблица прибыли и убытка модели». Положительное число означает прибыль условного продавца при указанной цене в конце дня, отрицательное — убыток. Пункт равен единице цены на графике. Это условный расчёт без размера реального контракта, комиссий и других сделок.</dd>
+<dt>Открытый интерес и объём</dt><dd>Открытый интерес — сколько договоров остаётся в силе. Объём — сколько договоров купили и продали за период. По этим числам нельзя узнать, кто из участников выступал продавцом.</dd>
+</dl></details>
+<details><summary>Что значат VIX, VXN, HV и IV Wall</summary>
+<p><b>Волатильность</b> показывает, насколько сильно колеблется цена. Она не указывает направление движения.</p>
+<p><b>VIX и VXN</b> — показатели ожидаемых колебаний, рассчитанные по ценам опционов. Для ES, MES, SPX и SPY программа запрашивает VIX, для NQ, MNQ, NDX и QQQ — VXN. Она берёт доступное при открытии значение прошлого завершённого дня и приблизительно переводит годовой показатель в дневной делением на корень из 252. Это приближение, сроки у индексов и модели разные.</p>
+<p><b>HV 20</b> означает, что программа измерила колебания по изменениям цен закрытия за 20 завершённых дней. Этот способ работает и там, где нет подходящего индекса.</p>
+<p><b>IV Wall</b> в ролике — дополнительная граница, полученная из ожидаемых колебаний. Если выбрать «Индекс VIX / VXN» в разделе 3, две голубые линии покажут открытие плюс и минус один расчётный дневной размер колебания. Для основной модели тогда используется история цены. Стрелка разрешена только там, где голубая линия попала внутрь полосы. При отсутствии индекса стрелок в этом режиме не будет. По умолчанию проверка выключена.</p>
+<p>Символ <b>±</b> перед числом показывает, насколько полоса простирается вверх и вниз от линии. Например, при линии 100 и значении ±2 полоса идёт от 98 до 102.</p></details>
+<details><summary>Для тех, кто хочет изменить расчёт</summary>
+<p>Тикер — короткое имя инструмента в TradingView, например CME_MINI:NQ1!. Сессия — часы, когда идёт торговля. За начало дня программа берёт открытие первой свечи нового торгового дня на графике. Для ночных торгов дата в панели может отличаться от календарной. Если история начинается посреди дня, пропустите этот первый неполный день.</p>
+<p>В автоматической модели страйки располагаются по обе стороны от открытия с шагом в половину дневного стандартного отклонения логарифмических изменений цены. Для премий применяется формула Блэка — Шоулза при нулевых ставках и дивидендах. Все условные позиции проданы по одной штуке. При выборе нуля дополнительных пар останутся Call и Put со страйком на открытии.</p>
+<p><b>Авто · история цены.</b> Отдельно смотрим, насколько цена поднималась и опускалась от открытия в каждый из 60 прошлых дней. Перцентиль 80 — значение на 48-м месте, если выстроить 60 движений от меньшего к большему. Это не вероятность отскока.</p>
+<p>Для следующих трёх режимов укажите дату из панели в виде ГГГГММДД. Данные применяются ко всему выбранному дню. Если получили их в середине дня, более ранние стрелки не отражают доступную тогда информацию.</p>
+<p><b>Опционы · модель продавца.</b> Вставьте строки без заголовка, по возрастанию страйков. Пять полей идут в порядке «страйк, количество проданных Call, цена одного Call, количество проданных Put, цена одного Put». Пример <code>100;1;2;1;2</code> даёт 104 и 96. Для всех строк нужны одинаковый срок, единицы измерения и размер контракта.</p>
+<p><b>Профиль P/L по ценам.</b> P/L означает прибыль или убыток. Каждая строка содержит цену и результат продавца со знаком через точку с запятой. Цены должны возрастать. Программа ищет две точки перехода через ноль. Обычная колонка Exposure для этого подходит только в случае, если в ней именно такая прибыль или убыток.</p>
+<p><b>Готовые уровни.</b> Введите верхнюю и нижнюю цены для нужной даты.</p>
+<p>Чтобы получать уведомления, создайте оповещение в TradingView, выберите этот индикатор и условие «Любой отбой». После изменения настроек индикатора создайте оповещение заново.</p></details>
+<details id="source"><summary>Открыть код для копирования вручную</summary><textarea id="code" spellcheck="false" readonly aria-label="Код на Pine Script">//@version=6
+indicator("Daily Ceiling &amp; Floor • границы дня", "D CF", overlay = true)
+
+const string MODEL = "Авто · модель опционов"
+const string AUTO = "Авто · история цены"
+const string BOOK = "Опционы · модель продавца"
+const string CURVE = "Профиль P/L по ценам"
+const string LEVELS = "Готовые уровни"
+const string G1 = "1. Границы дня"
+const string G2 = "2. Для ручного ввода · можно пропустить"
+const string G3 = "3. Дополнительная проверка · можно пропустить"
+const string G4 = "4. График и сигналы"
+
+mode = input.string(MODEL, "Источник", options = [MODEL, AUTO, BOOK, CURVE, LEVELS], group = G1)
+useIndex = input.bool(true, "Использовать VIX / VXN при наличии", group = G1, active = mode == MODEL, tooltip = "Это биржевые показатели того, насколько сильных колебаний ждёт рынок. Если подходящего показателя нет, используем недавние изменения цены.")
+hvDays = input.int(20, "Дней для исторической волатильности", minval = 5, maxval = 250, group = G1, active = mode == MODEL, tooltip = "Сколько прошлых дней брать, чтобы измерить обычный размах изменений цены.")
+wings = input.int(3, "Пар вне денег помимо центральной", minval = 0, maxval = 8, group = G1, active = mode == MODEL, tooltip = "По одному проданному Call и Put на каждой ступени. Шаг 0,5 дневного стандартного отклонения логарифма цены. 0 — только центральная пара.")
+days = input.int(60, "Завершённых дней", minval = 5, maxval = 500, group = G1, active = mode == AUTO)
+pct = input.int(80, "Перцентиль движения от открытия", minval = 1, maxval = 100, group = G1, active = mode == AUTO, tooltip = "Вверх и вниз считаются отдельно. Это характеристика прошлых движений, а не вероятность разворота.")
+zonePct = input.float(3.0, "Полуширина зоны, % от расстояния между линиями", minval = 0, maxval = 20, step = 0.5, group = G1, tooltip = "Если между линиями 100 пунктов, при значении 3 полоса займёт по 3 пункта выше и ниже каждой линии.")
+sessionDate = input.int(0, "Торговый день ГГГГММДД", minval = 0, maxval = 99991231, group = G2, tooltip = "Для опционов, профиля, готовых уровней и IV. Скопируйте дату из панели на графике. В другие дни эти данные не используются.")
+givenTop = input.float(0, "Daily Ceiling", group = G2, active = mode == LEVELS)
+givenBot = input.float(0, "Daily Floor", group = G2, active = mode == LEVELS)
+raw = input.text_area("", "Таблица без заголовка", group = G2, active = mode == BOOK or mode == CURVE, tooltip = "По возрастанию цены, разделитель ; или табуляция. Опционы одной экспирации: страйк;кол-во Call;премия Call;кол-во Put;премия Put. Профиль: цена;прибыль продавца со знаком. По одной строке на цену.")
+ivMode = input.string("Выкл", "Фильтр отскоков", options = ["Выкл", "Индекс VIX / VXN", "Вручную"], group = G3, tooltip = "Индекс задаёт границы ±1 дневное σ от открытия. Тогда основная модель берёт HV, чтобы два расчёта не дублировали друг друга. Для ручных линий укажите дату в разделе 2. Сигнал разрешён, когда IV Wall внутри зоны.")
+bool ivFilter = ivMode != "Выкл"
+bool autoIV = ivMode == "Индекс VIX / VXN"
+manualIVTop = input.float(0, "IV Wall сверху", group = G3, active = ivMode == "Вручную")
+manualIVBot = input.float(0, "IV Wall снизу", group = G3, active = ivMode == "Вручную")
+waitBars = input.int(2, "Свечей на возврат после касания", minval = 0, maxval = 20, group = G4, tooltip = "0 — только на свече касания. Закрытие за внешним краем отменяет ожидание.")
+showPanel = input.bool(true, "Панель уровней", group = G4)
+showPL = input.bool(false, "Таблица прибыли и убытка модели", group = G4, active = mode == MODEL, tooltip = "Показывает, сколько условный продавец опционов получил бы или потерял при пяти разных ценах в конце дня.")
+showTouches = input.bool(false, "Точки первого касания", group = G4)
+
+// Приближение функции распределения стандартной нормальной величины.
+normalCDF(float z) =&gt;
+    float a = math.abs(z)
+    float k = 1.0 / (1.0 + 0.2316419 * a)
+    float tail = 0.39894228040143 * math.exp(-0.5 * a * a) * k * (0.319381530 + k * (-0.356563782 + k * (1.781477937 + k * (-1.821255978 + k * 1.330274429))))
+    z &gt;= 0 ? 1.0 - tail : tail
+
+// Синтетическая корзина на день. Без ставок и дивидендов. Это гипотеза
+// о позициях, а не наблюдаемые сделки или открытый интерес дилеров.
+modelBounds(float s, float vol, int count) =&gt;
+    float credit = 0.0
+    for j = 0 to count
+        float distance = 0.5 * j
+        float callK = s * math.exp(distance * vol)
+        float putK = s * math.exp(-distance * vol)
+        float d1c = -distance + vol * 0.5
+        float d1p = distance + vol * 0.5
+        float c = s * normalCDF(d1c) - callK * normalCDF(d1c - vol)
+        float p = putK * normalCDF(vol - d1p) - s * normalCDF(-d1p)
+        credit += math.max(c, 0) + math.max(p, 0)
+    // В точке безубыточности выплата по исполненным опционам равна премии.
+    float ceiling = s + credit
+    float lower = s - credit
+    float sumC = s
+    float sumP = s
+    if count &gt; 0
+        for j = 1 to count
+            sumC += s * math.exp(0.5 * j * vol)
+            sumP += s * math.exp(-0.5 * j * vol)
+            ceiling := math.min(ceiling, (sumC + credit) / (j + 1))
+            lower := math.max(lower, (sumP - credit) / (j + 1))
+    [ceiling, lower, credit]
+
+modelPL(float price, float s, float vol, int count, float credit) =&gt;
+    float result = credit
+    for j = 0 to count
+        result -= math.max(0, price - s * math.exp(0.5 * j * vol)) + math.max(0, s * math.exp(-0.5 * j * vol) - price)
+    result
+
+// В модели все указанные контракты проданы. Общий множитель сокращается.
+// P/L при S=0 равен сумме премий минус сумма K*Put. В каждом страйке
+// наклон уменьшается на число Call + Put. Между страйками график линейный.
+readBounds(string data, bool book) =&gt;
+    array&lt;float&gt; xs = array.new_float()
+    array&lt;float&gt; ys = array.new_float()
+    float cash = 0.0
+    float slope = 0.0
+    float lastX = na
+    int lineNo = 0
+    for row in str.split(str.replace_all(data, "\r", ""), "\n")
+        lineNo += 1
+        if str.length(str.trim(row)) &gt; 0
+            string clean = str.replace_all(str.replace_all(row, "\t", ";"), ",", ".")
+            array&lt;string&gt; parts = str.split(clean, ";")
+            int n = book ? 5 : 2
+            if array.size(parts) != n
+                runtime.error("Строка " + str.tostring(lineNo) + " — ожидается полей: " + str.tostring(n))
+            array&lt;float&gt; vals = array.new_float()
+            for field in parts
+                float v = str.tonumber(str.trim(field))
+                if na(v) or (book and v &lt; 0)
+                    runtime.error("Проверьте числа в строке " + str.tostring(lineNo))
+                array.push(vals, v)
+            float x = array.get(vals, 0)
+            if x &lt;= 0 or (not na(lastX) and x &lt;= lastX)
+                runtime.error("Цены должны быть положительными и строго возрастать. Строка " + str.tostring(lineNo))
+            lastX := x
+            array.push(xs, x)
+            if book
+                float calls = array.get(vals, 1)
+                float puts = array.get(vals, 3)
+                cash += calls * array.get(vals, 2) + puts * (array.get(vals, 4) - x)
+                slope += puts
+                array.push(ys, calls + puts)
+            else
+                array.push(ys, array.get(vals, 1))
+    if array.size(xs) == 0
+        runtime.error("Вставьте таблицу в раздел 2 или выберите автоматический расчёт.")
+    float prevX = book ? 0.0 : na
+    float prevY = book ? cash : na
+    float floorValue = na
+    float ceilValue = na
+    for [i, x] in xs
+        float val = array.get(ys, i)
+        float y = book ? prevY + slope * (x - prevX) : val
+        if not na(prevY)
+            if prevY &lt;= 0 and y &gt; 0
+                if not na(floorValue)
+                    runtime.error("Обнаружено несколько прибыльных диапазонов. Введите границы вручную.")
+                floorValue := prevX - prevY * (x - prevX) / (y - prevY)
+            if prevY &gt; 0 and y &lt;= 0
+                if na(floorValue)
+                    runtime.error("Не хватает данных слева от прибыльной области.")
+                ceilValue := prevX - prevY * (x - prevX) / (y - prevY)
+        if book
+            slope -= val
+        prevX := x
+        prevY := y
+    if book and prevY &gt; 0 and slope &lt; 0
+        ceilValue := prevX - prevY / slope
+    if na(floorValue) or na(ceilValue) or floorValue &lt;= 0 or floorValue &gt;= ceilValue
+        runtime.error("Не найдены две границы. Нужен положительный P/L между двумя убыточными областями.")
+    [ceilValue, floorValue]
+
+bool validChart = timeframe.isintraday and chart.is_standard
+var float fixedTop = givenTop
+var float fixedBot = givenBot
+if barstate.isfirst
+    if mode == BOOK or mode == CURVE
+        [t, b] = readBounds(raw, mode == BOOK)
+        fixedTop := t
+        fixedBot := b
+    if mode == LEVELS and (givenBot &lt;= 0 or givenTop &lt;= givenBot)
+        runtime.error("Укажите положительный Floor и Ceiling выше него.")
+
+// Для каждого дня доступны только статистики предыдущего завершённого дня.
+dailyStats() =&gt;
+    float up = ta.percentile_nearest_rank((high - open) / open, days, pct)
+    float down = ta.percentile_nearest_rank((open - low) / open, days, pct)
+    float hv = ta.stdev(math.log(close / close[1]), hvDays, false)
+    [up[1], down[1], hv[1]]
+
+[upMove, downMove, historicalVol] = request.security(syminfo.tickerid, "1D", dailyStats(), lookahead = barmerge.lookahead_on)
+string root = syminfo.root
+bool sp = root == "ES" or root == "MES" or root == "SPX" or root == "SPY" or root == "SPX500USD" or root == "US500"
+bool nq = root == "NQ" or root == "MNQ" or root == "NDX" or root == "QQQ" or root == "NAS100USD" or root == "US100"
+string volSymbol = nq ? "CBOE:VXN" : "CBOE:VIX"
+float indexClose = na
+if (autoIV or (mode == MODEL and useIndex)) and (sp or nq)
+    indexClose := request.security(volSymbol, "1D", close[1], lookahead = barmerge.lookahead_on, ignore_invalid_symbol = true)
+bool newDay = timeframe.change("1D")
+var float startPrice = na
+var float sigma = na
+var float ivSigma = na
+var float modelTop = na
+var float modelBot = na
+var float premium = na
+var string volName = ""
+var float histTop = na
+var float histBot = na
+if newDay or barstate.isfirst
+    startPrice := open
+    ivSigma := not na(indexClose) and indexClose &gt; 0 ? indexClose / (100 * math.sqrt(252)) : na
+    bool fromIndex = not autoIV and not na(ivSigma)
+    sigma := fromIndex ? ivSigma : historicalVol
+    volName := fromIndex ? (nq ? "VXN" : "VIX") : "HV " + str.tostring(hvDays)
+    histTop := startPrice * (1 + upMove)
+    histBot := startPrice * (1 - downMove)
+    if mode == MODEL
+        [hi, lo, credit] = modelBounds(startPrice, sigma, wings)
+        modelTop := hi
+        modelBot := lo
+        premium := credit
+string dateKey = str.format_time(time_tradingday, "yyyyMMdd", "UTC")
+bool dated = str.tonumber(dateKey) == sessionDate
+bool autoMode = mode == AUTO or mode == MODEL
+float top = math.round_to_mintick(mode == MODEL ? modelTop : mode == AUTO ? histTop : dated ? fixedTop : na)
+float bot = math.round_to_mintick(mode == MODEL ? modelBot : mode == AUTO ? histBot : dated ? fixedBot : na)
+bool ready = validChart and not na(top) and not na(bot) and top &gt; bot and bot &gt; 0
+if not ready
+    top := na
+    bot := na
+float pad = math.round_to_mintick((top - bot) * zonePct / 100)
+float ivTop = autoIV ? startPrice * (1 + ivSigma) : dated ? manualIVTop : na
+float ivBot = autoIV ? startPrice * (1 - ivSigma) : dated ? manualIVBot : na
+bool topMatch = ivTop &gt; 0 and math.abs(ivTop - top) &lt;= pad + syminfo.mintick * 0.001
+bool botMatch = ivBot &gt; 0 and math.abs(ivBot - bot) &lt;= pad + syminfo.mintick * 0.001
+
+// Состояния: 0 — ждём подхода изнутри, 1 — ждём возврата, 2 — ждём отхода.
+var int topState = 0
+var int botState = 0
+var int topBar = na
+var int botBar = na
+if newDay
+    topState := 0
+    botState := 0
+float approach = newDay or barstate.isfirst ? open : close[1]
+bool hitTop = ready and high &gt;= top - pad and low &lt;= top + pad
+bool hitBot = ready and low &lt;= bot + pad and high &gt;= bot - pad
+bool touchTop = false
+bool touchBot = false
+bool rejectTop = false
+bool rejectBot = false
+if barstate.isconfirmed and ready
+    if hitTop and hitBot
+        // По OHLC неизвестно, какую из двух зон цена посетила раньше.
+        topState := 2
+        botState := 2
+    else
+        if topState == 2 and high &lt; top - pad
+            topState := 0
+        if botState == 2 and low &gt; bot + pad
+            botState := 0
+        if topState == 0 and hitTop and approach &lt; top - pad and open &lt;= top + pad
+            touchTop := true
+            topState := 1
+            topBar := bar_index
+        if botState == 0 and hitBot and approach &gt; bot + pad and open &gt;= bot - pad
+            touchBot := true
+            botState := 1
+            botBar := bar_index
+        if topState == 1
+            if close &gt; top + pad or hitBot
+                topState := 2
+            else if close &lt; top - pad
+                rejectTop := not ivFilter or topMatch
+                topState := 2
+            else if bar_index - topBar &gt;= waitBars
+                topState := 2
+        if botState == 1
+            if close &lt; bot - pad or hitTop
+                botState := 2
+            else if close &gt; bot + pad
+                rejectBot := not ivFilter or botMatch
+                botState := 2
+            else if bar_index - botBar &gt;= waitBars
+                botState := 2
+
+color redZone = #ED5164
+color greenZone = #0BA68C
+color ice = #49AEFF
+// Разрыв цвета на стыке дней убирает диагональные соединения уровней.
+plot(top, "Daily Ceiling", color = newDay ? na : redZone, linewidth = 2, style = plot.style_linebr)
+plot(bot, "Daily Floor", color = newDay ? na : greenZone, linewidth = 2, style = plot.style_linebr)
+u1 = plot(top + pad, "Ceiling +", color = na, display = display.none)
+u2 = plot(top - pad, "Ceiling −", color = na, display = display.none)
+l1 = plot(bot + pad, "Floor +", color = na, display = display.none)
+l2 = plot(bot - pad, "Floor −", color = na, display = display.none)
+fill(u1, u2, color = newDay ? na : color.new(redZone, 83), title = "Верхняя зона", fillgaps = false)
+fill(l1, l2, color = newDay ? na : color.new(greenZone, 83), title = "Нижняя зона", fillgaps = false)
+plot(ready and ivFilter and ivTop &gt; 0 ? ivTop : na, "Upper IV Wall", ice, 2, plot.style_circles)
+plot(ready and ivFilter and ivBot &gt; 0 ? ivBot : na, "Lower IV Wall", ice, 2, plot.style_circles)
+plotshape(showTouches and touchTop, "Касание Ceiling", shape.circle, location.abovebar, redZone, size = size.tiny)
+plotshape(showTouches and touchBot, "Касание Floor", shape.circle, location.belowbar, greenZone, size = size.tiny)
+plotshape(rejectTop, "Отбой от Ceiling", shape.triangledown, location.abovebar, redZone, text = "C", textcolor = redZone, size = size.small)
+plotshape(rejectBot, "Отбой от Floor", shape.triangleup, location.belowbar, greenZone, text = "F", textcolor = greenZone, size = size.small)
+alertcondition(rejectTop, "Отбой от Ceiling", "{{ticker}} {{interval}} | Возврат под Ceiling | {{close}}")
+alertcondition(rejectBot, "Отбой от Floor", "{{ticker}} {{interval}} | Возврат над Floor | {{close}}")
+alertcondition(rejectTop or rejectBot, "Любой отбой", "{{ticker}} {{interval}} | Отбой от границы дня | {{close}}")
+
+var table info = table.new(position.top_right, 2, 11, bgcolor = #152133, frame_color = #42536A, frame_width = 1)
+if barstate.islast and (showPanel or not validChart)
+    string status = not validChart ? "Выберите свечи 5 мин" : not ready ? (autoMode ? "Проверьте историю" : "Проверьте дату") : not ivFilter ? "Проверка выкл." : topMatch and botMatch ? "Совпали обе" : topMatch ? "Совпал верх" : botMatch ? "Совпал низ" : "Нет совпадения"
+    if ready and autoIV and na(ivSigma)
+        status := "Нет индекса IV · пауза"
+    if ready and ivMode == "Вручную" and not dated
+        status := "Проверьте дату IV"
+    table.cell(info, 0, 0, dateKey, text_color = color.silver, text_size = size.small)
+    table.cell(info, 1, 0, mode, text_color = color.white, text_size = size.small)
+    table.cell(info, 0, 1, "Верх · Ceiling", text_color = redZone)
+    table.cell(info, 1, 1, ready ? str.tostring(top, format.mintick) : "—", text_color = color.white)
+    table.cell(info, 0, 2, "Низ · Floor", text_color = greenZone)
+    table.cell(info, 1, 2, ready ? str.tostring(bot, format.mintick) : "—", text_color = color.white)
+    table.cell(info, 0, 3, ready ? "± " + str.tostring(pad, format.mintick) : "—", text_color = color.silver, text_size = size.small)
+    table.cell(info, 1, 3, status, text_color = ready ? ice : color.orange, text_size = size.small)
+    if mode == MODEL and ready
+        table.cell(info, 0, 4, volName + " · за день", text_color = color.silver, text_size = size.small)
+        table.cell(info, 1, 4, str.tostring(sigma * 100, "#.###") + "%", text_color = color.white, text_size = size.small)
+        if showPL
+            table.cell(info, 0, 5, "Цена в конце дня", bgcolor = #253853, text_color = color.white, text_size = size.small)
+            table.cell(info, 1, 5, "Прибыль в пунктах", bgcolor = #253853, text_color = color.white, text_size = size.small)
+            array&lt;float&gt; scenarios = array.from(modelTop * 2 - startPrice, modelTop, startPrice, modelBot, math.max(0, modelBot * 2 - startPrice))
+            for [i, price] in scenarios
+                float profit = modelPL(price, startPrice, sigma, wings, premium)
+                color ink = i == 1 or i == 3 ? color.silver : profit &gt; 0 ? greenZone : redZone
+                table.cell(info, 0, i + 6, str.tostring(price, format.mintick), text_color = ink, text_size = size.small)
+                table.cell(info, 1, i + 6, i == 1 or i == 3 ? "0" : str.tostring(profit, format.mintick), text_color = ink, text_size = size.small)
+</textarea></details>
+<footer>Справка · <a href="https://www.optionseducation.org/strategies/all-strategies/short-straddle">Две точки безубыточности</a> · <a href="https://www.optionseducation.org/advancedconcepts/black-scholes-formula">Расчёт премий</a> · <a href="https://www.cboe.com/insights/posts/what-the-vix-and-vix-1-d-indices-attempt-to-measure-and-how-they-differ/">Ожидаемые колебания</a> · <a href="https://www.tradingview.com/pine-script-docs/faq/alerts/">Оповещения TradingView</a></footer>
+</main><script>
+document.getElementById('copy').onclick=async()=>{
+ const area=document.getElementById('code'), status=document.getElementById('status');
+ let ok=false;
+ try{await navigator.clipboard.writeText(area.value);ok=true}catch(e){
+ document.getElementById('source').open=true;area.focus();area.select();
+ try{ok=document.execCommand('copy')}catch(e){}
+ }
+ status.textContent=ok?'Код скопирован. Вставьте его в Pine Editor клавишами Ctrl+V.':'Код выделен. Нажмите Ctrl+C, чтобы скопировать.';
+ if(!ok)area.scrollIntoView();
+}
+</script></html>
